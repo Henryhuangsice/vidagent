@@ -1,0 +1,67 @@
+"""Agent base: structured JSON in/out with validation-feedback retries, cache and tracing."""
+
+from __future__ import annotations
+
+import json
+import logging
+from pathlib import Path
+from typing import TypeVar
+
+from pydantic import BaseModel, ValidationError
+
+from vidagent.core.context import Context
+from vidagent.core.util import extract_json, stable_hash
+
+log = logging.getLogger("vidagent")
+T = TypeVar("T", bound=BaseModel)
+
+
+class AgentError(RuntimeError):
+    pass
+
+
+class Agent:
+    role: str = "agent"
+    system: str = "You are a helpful assistant."
+    temperature: float = 0.7
+    max_parse_retries: int = 3
+
+    def system_prompt(self) -> str:
+        return self.system
+
+    def __init__(self, ctx: Context):
+        self.ctx = ctx
+        self.backend = ctx.backend_for(self.role)
+
+    def ask(self, schema: type[T], user: str, images: list[Path] | None = None) -> T:
+        images = [Path(i) for i in images or []]
+        json_schema = schema.model_json_schema()
+        messages = [
+            {"role": "system", "content": self.system_prompt() + "\n\nReply with ONLY a JSON object matching this schema:\n"
+             + json.dumps(json_schema, ensure_ascii=False)},
+            {"role": "user", "content": user},
+        ]
+        key = stable_hash("chat", self.backend.fingerprint(), messages, self.temperature, *images)
+        cached = self.ctx.cache.get(key)
+        if cached is not None:
+            self.ctx.tracer.event("llm", self.role, cached=True)
+            return schema.model_validate(cached)
+
+        last_err = ""
+        for attempt in range(self.max_parse_retries):
+            with self.ctx.scheduler.use(self.backend), \
+                 self.ctx.tracer.span("llm", self.role, backend=self.backend.name, attempt=attempt):
+                raw = self.backend.chat(messages, images=images, json_schema=json_schema,
+                                        temperature=self.temperature)
+            try:
+                obj = schema.model_validate(extract_json(raw))
+            except (ValueError, ValidationError) as e:
+                last_err = str(e)[:800]
+                log.warning("  %s: invalid JSON (attempt %d): %s", self.role, attempt + 1, last_err[:160])
+                messages = [*messages, {"role": "assistant", "content": raw[:4000]},
+                            {"role": "user", "content": f"That was not valid for the schema: {last_err}\n"
+                             "Return the corrected JSON object only."}]
+                continue
+            self.ctx.cache.put(key, obj.model_dump(mode="json"))
+            return obj
+        raise AgentError(f"{self.role}: no valid output after {self.max_parse_retries} tries: {last_err}")

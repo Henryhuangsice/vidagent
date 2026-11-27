@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>vidagent · 多 Agent 视频工作室</title>
+  <link rel="stylesheet" href="/static/app.css" />
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="logo"><span></span></div>
+        <div>
+          <div class="brand-name">vidagent</div>
+          <div class="brand-sub">多 Agent 视频工作室</div>
+        </div>
+      </div>
+      <button class="btn-new" id="btnNew">
+        <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>新建短片
+      </button>
+      <div class="side-label">项目</div>
+      <nav id="projectList" class="project-list"></nav>
+      <div class="side-foot">本地运行 · 模型可插拔</div>
+    </aside>
+
+    <main class="main" id="main"></main>
+  </div>
+
+  <aside class="drawer" id="drawer" aria-hidden="true">
+    <div class="drawer-inner" id="drawerInner"></div>
+  </aside>
+  <div class="scrim" id="scrim"></div>
+  <div class="toasts" id="toasts"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

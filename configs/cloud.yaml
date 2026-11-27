@@ -1,0 +1,72 @@
+# All cloud APIs: Claude plans and reviews, fal.ai renders images and video. Needs keys in .env, billed per call.
+#
+# Keys (in .env): ANTHROPIC_API_KEY (or `ant auth login`), FAL_KEY
+# Rough cost per 4-shot short: video is the main cost (LTX-2 Fast ≈ $0.04/s @1080p,
+# 6s minimum clip → ~$0.24 per take, retries included ≈ $1–2), Claude calls are cents.
+#
+# Model ids and argument names come from each model's fal page — check them there
+# (https://fal.ai/models/<model>) before your first paid run; swap in Kling/Veo/Seedance
+# by changing `model`, `arguments` and `output`.
+#
+# Other OpenAI-compatible LLMs work too (class OpenAICompatChat + api_key_env), e.g.
+#   DeepSeek   base_url: https://api.deepseek.com/v1                         api_key_env: DEEPSEEK_API_KEY
+#   Qwen       base_url: https://dashscope.aliyuncs.com/compatible-mode/v1   api_key_env: DASHSCOPE_API_KEY
+#   OpenRouter base_url: https://openrouter.ai/api/v1                         api_key_env: OPENROUTER_API_KEY
+project_root: runs
+memory_budget_gb: 38
+cache: true
+
+backends:
+  claude_plan:                    # screenwriter / storyboard
+    class_path: vidagent.backends.anthropic_chat.AnthropicChat
+    init_args: {model: claude-opus-5-5, effort: medium}
+  claude_fast:                    # prompt writing, keyframe picking
+    class_path: vidagent.backends.anthropic_chat.AnthropicChat
+    init_args: {model: claude-opus-5-5, effort: low}
+  claude_review:                  # video QA (vision)
+    class_path: vidagent.backends.anthropic_chat.AnthropicChat
+    init_args: {model: claude-opus-5-5, effort: medium}
+  image:
+    class_path: vidagent.backends.fal.FalImage
+    init_args:
+      model: fal-ai/flux/schnell
+      arguments:
+        prompt: "{{prompt}}"
+        image_size: {width: "{{width}}", height: "{{height}}"}
+        seed: "{{seed}}"
+        num_images: 1
+      output: images.0.url
+  video:
+    class_path: vidagent.backends.fal.FalVideo
+    init_args:
+      model: fal-ai/ltx-2/image-to-video/fast
+      arguments:
+        prompt: "{{prompt}}"
+        image_url: "{{first_frame}}"
+        duration: "{{duration}}"
+      output: video.url
+      duration_choices: [6, 8, 10]  # editor trims each clip back to the planned shot length
+      produces_audio: true
+
+roles:
+  screenwriter: claude_plan
+  storyboard: claude_plan
+  prompter: claude_fast
+  selector: claude_fast
+  critic: claude_review
+  portrait: image
+  keyframe: image
+  animator: video
+
+pipeline:
+  width: 1280
+  height: 720
+  fps: 24
+  max_shots: 4
+  keyframe_candidates: 2
+  max_video_retries: 1            # each retry is another paid video
+  pass_score: 7
+  review_frames: 4
+  language: zh
+  prompt_style: ltx
+  seed: 42

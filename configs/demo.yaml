@@ -1,0 +1,41 @@
+# Demo config for the web UI: mock backends with realistic-ish latency,
+# so you can watch the pipeline progress. No models needed.
+project_root: runs
+memory_budget_gb: 38
+cache: false        # every run regenerates, so the demo always "works"
+
+backends:
+  planner:
+    class_path: vidagent.backends.mock.MockChat
+    init_args: {num_shots: 4, delay_s: 0.6}
+  vlm:
+    class_path: vidagent.backends.mock.MockChat
+    init_args: {fail_first_critiques: 1, delay_s: 0.5}
+  image:
+    class_path: vidagent.backends.mock.MockImage
+    init_args: {delay_s: 0.5}
+  video:
+    class_path: vidagent.backends.mock.MockVideo
+    init_args: {delay_s: 1.2}
+
+roles:
+  screenwriter: planner
+  storyboard: planner
+  prompter: planner
+  selector: vlm
+  critic: vlm
+  portrait: image
+  keyframe: image
+  animator: video
+
+pipeline:
+  width: 832
+  height: 480
+  fps: 24
+  max_shots: 4
+  keyframe_candidates: 2
+  max_video_retries: 2
+  pass_score: 7
+  language: zh
+  prompt_style: ltx
+  seed: 42

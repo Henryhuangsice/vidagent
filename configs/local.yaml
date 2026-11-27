@@ -1,0 +1,69 @@
+# Real local models on an M4 Pro / 48GB Mac. Model names are placeholders:
+# set them to exactly what your server lists (LM Studio: `lms ls`).
+#
+#   LLM + VLM : LM Studio (OpenAI-compatible, MLX engine, supports json_schema)
+#               alternative: Ollama -> base_url http://localhost:11434/v1, provider: ollama
+#   image/video: ComfyUI at :8188 with API-format templates in workflows/
+#               or CommandVideo wrapping an MLX LTX-2.x port (see backends/command.py)
+#
+# mem_gb is what each model roughly occupies; the scheduler unloads LRU models
+# so the sum stays under memory_budget_gb (leave ~10GB for macOS).
+project_root: runs
+memory_budget_gb: 38
+cache: true
+
+backends:
+  planner:                        # screenwriter / storyboard / prompter
+    class_path: vidagent.backends.openai_compat.OpenAICompatChat
+    init_args:
+      base_url: http://localhost:1234/v1
+      model: qwen3.6-35b-a3b      # MoE, 4-bit MLX ~20GB
+      provider: lmstudio
+      structured: json_schema
+      mem_gb: 22
+  vlm:                            # keyframe selector / video critic
+    class_path: vidagent.backends.openai_compat.OpenAICompatChat
+    init_args:
+      base_url: http://localhost:1234/v1
+      model: qwen2.5-vl-7b-instruct
+      provider: lmstudio
+      structured: json_schema
+      mem_gb: 8
+  image:
+    class_path: vidagent.backends.comfyui.ComfyImage
+    init_args:
+      workflow: workflows/image_t2i.api.json
+      url: http://127.0.0.1:8188
+      mem_gb: 14
+  video:
+    class_path: vidagent.backends.comfyui.ComfyVideo
+    init_args:
+      workflow: workflows/video_i2v.api.json
+      url: http://127.0.0.1:8188
+      mem_gb: 20
+      produces_audio: true        # LTX-2.x / Kandinsky 6 generate sound; set false for Wan2.2
+      frame_rule: "8n+1"          # LTX: 8n+1, Wan: 4n+1
+
+roles:
+  screenwriter: planner
+  storyboard: planner
+  prompter: planner
+  selector: vlm
+  critic: vlm
+  portrait: image
+  keyframe: image
+  animator: video
+
+pipeline:
+  width: 768
+  height: 512
+  fps: 24
+  max_shots: 6
+  default_shot_seconds: 4
+  keyframe_candidates: 2
+  max_video_retries: 2
+  pass_score: 7
+  review_frames: 4
+  language: zh
+  prompt_style: ltx               # ltx | wan | generic
+  seed: 42

@@ -1,0 +1,39 @@
+# Offline config: every backend is a mock, the full pipeline runs in seconds.
+# Use it to develop the harness, prompts and UI without loading any model.
+project_root: runs
+memory_budget_gb: 38
+cache: true
+
+backends:
+  planner:
+    class_path: vidagent.backends.mock.MockChat
+    init_args: {num_shots: 3}
+  vlm:
+    class_path: vidagent.backends.mock.MockChat
+    init_args: {fail_first_critiques: 1}   # exercise the critic -> retry loop once
+  image:
+    class_path: vidagent.backends.mock.MockImage
+  video:
+    class_path: vidagent.backends.mock.MockVideo
+
+roles:
+  screenwriter: planner
+  storyboard: planner
+  prompter: planner
+  selector: vlm
+  critic: vlm
+  portrait: image
+  keyframe: image
+  animator: video
+
+pipeline:
+  width: 832
+  height: 480
+  fps: 24
+  max_shots: 3
+  keyframe_candidates: 2
+  max_video_retries: 2
+  pass_score: 7
+  language: zh
+  prompt_style: ltx
+  seed: 42

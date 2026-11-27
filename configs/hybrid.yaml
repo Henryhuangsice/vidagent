@@ -1,0 +1,68 @@
+# Hybrid: local LLM/VLM (free, private) for writing and review, fal.ai for images and video (billed).
+#
+# Keys (in .env): FAL_KEY. Local: LM Studio serving the two models below on :1234.
+project_root: runs
+memory_budget_gb: 38
+cache: true
+
+backends:
+  planner:
+    class_path: vidagent.backends.openai_compat.OpenAICompatChat
+    init_args:
+      base_url: http://localhost:1234/v1
+      model: qwen3.6-35b-a3b
+      provider: lmstudio
+      structured: json_schema
+      mem_gb: 22
+  vlm:
+    class_path: vidagent.backends.openai_compat.OpenAICompatChat
+    init_args:
+      base_url: http://localhost:1234/v1
+      model: qwen2.5-vl-7b-instruct
+      provider: lmstudio
+      structured: json_schema
+      mem_gb: 8
+  image:
+    class_path: vidagent.backends.fal.FalImage
+    init_args:
+      model: fal-ai/flux/schnell
+      arguments:
+        prompt: "{{prompt}}"
+        image_size: {width: "{{width}}", height: "{{height}}"}
+        seed: "{{seed}}"
+        num_images: 1
+      output: images.0.url
+  video:
+    class_path: vidagent.backends.fal.FalVideo
+    init_args:
+      model: fal-ai/ltx-2/image-to-video/fast
+      arguments:
+        prompt: "{{prompt}}"
+        image_url: "{{first_frame}}"
+        duration: "{{duration}}"
+      output: video.url
+      duration_choices: [6, 8, 10]
+      produces_audio: true
+
+roles:
+  screenwriter: planner
+  storyboard: planner
+  prompter: planner
+  selector: vlm
+  critic: vlm
+  portrait: image
+  keyframe: image
+  animator: video
+
+pipeline:
+  width: 1280
+  height: 720
+  fps: 24
+  max_shots: 4
+  keyframe_candidates: 2
+  max_video_retries: 1
+  pass_score: 7
+  review_frames: 4
+  language: zh
+  prompt_style: ltx
+  seed: 42
