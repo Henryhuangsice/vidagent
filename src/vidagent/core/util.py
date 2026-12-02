@@ -11,6 +11,27 @@ from pathlib import Path
 from typing import Any
 
 
+RETRY_STATUS = {429, 500, 502, 503, 504}
+
+
+def send_with_retry(send, *, attempts: int = 5, base_s: float = 2.0, sleep=None):
+    """Call send() -> httpx.Response, retrying rate limits (429) and 5xx with exponential
+    backoff (honours Retry-After). Free API tiers throttle in bursts; one retry is often enough."""
+    import time
+
+    sleep = sleep or time.sleep
+    for i in range(attempts):
+        r = send()
+        if r.status_code not in RETRY_STATUS or i == attempts - 1:
+            return r
+        try:
+            wait = float(r.headers.get("retry-after", ""))
+        except ValueError:
+            wait = base_s * 2 ** i
+        sleep(min(wait, 60))
+    return r
+
+
 def stable_hash(*parts: Any) -> str:
     """Hash arbitrary JSON-able values (paths are hashed by file content)."""
     h = hashlib.sha256()
@@ -32,6 +53,37 @@ def file_hash(path: str | Path) -> str:
         for chunk in iter(lambda: f.read(1 << 20), b""):
             h.update(chunk)
     return h.hexdigest()[:16]
+
+
+def json_skeleton(schema: dict[str, Any]) -> tuple[Any, list[str]]:
+    """A fill-in example of a JSON schema plus field notes, e.g. {"best_index": "<integer >= 0>"}.
+    Small models given a raw JSON Schema often echo the schema itself instead of an instance."""
+    defs = schema.get("$defs", {})
+    notes: list[str] = []
+
+    def walk(node: dict[str, Any], path: str) -> Any:
+        if "$ref" in node:
+            node = defs[node["$ref"].rsplit("/", 1)[-1]]
+        if "anyOf" in node:
+            node = next((n for n in node["anyOf"] if n.get("type") != "null"), node["anyOf"][0])
+        if node.get("description") and path:
+            notes.append(f"{path}: {node['description']}")
+        t = node.get("type")
+        if t == "object" or "properties" in node:
+            return {k: walk(v, f"{path}.{k}" if path else k) for k, v in node.get("properties", {}).items()}
+        if t == "array":
+            return [walk(node.get("items", {}), f"{path}[]")]
+        if "enum" in node:
+            return " | ".join(map(str, node["enum"]))
+        bounds = [f">= {node['minimum']}"] if "minimum" in node else []
+        bounds += [f"<= {node['maximum']}"] if "maximum" in node else []
+        return f"<{' '.join([t or 'value', *bounds])}>"
+
+    return walk(schema, ""), notes
+
+
+def looks_like_schema(obj: Any) -> bool:
+    return isinstance(obj, dict) and "properties" in obj and obj.get("type") == "object"
 
 
 _THINK = re.compile(r"<think>.*?</think>", re.S)
