@@ -10,7 +10,7 @@ from typing import TypeVar
 from pydantic import BaseModel, ValidationError
 
 from vidagent.core.context import Context
-from vidagent.core.util import extract_json, stable_hash
+from vidagent.core.util import extract_json, json_skeleton, looks_like_schema, stable_hash
 
 log = logging.getLogger("vidagent")
 T = TypeVar("T", bound=BaseModel)
@@ -36,9 +36,14 @@ class Agent:
     def ask(self, schema: type[T], user: str, images: list[Path] | None = None) -> T:
         images = [Path(i) for i in images or []]
         json_schema = schema.model_json_schema()
+        skeleton, notes = json_skeleton(json_schema)
+        fmt = ("\n\nReply with ONLY one JSON object of this shape, with every <placeholder> replaced by a real "
+               "value (lists may have any number of items). Do not repeat this template or any schema:\n"
+               + json.dumps(skeleton, ensure_ascii=False, indent=1))
+        if notes:
+            fmt += "\nField notes:\n" + "\n".join(f"- {n}" for n in notes)
         messages = [
-            {"role": "system", "content": self.system_prompt() + "\n\nReply with ONLY a JSON object matching this schema:\n"
-             + json.dumps(json_schema, ensure_ascii=False)},
+            {"role": "system", "content": self.system_prompt() + fmt},
             {"role": "user", "content": user},
         ]
         key = stable_hash("chat", self.backend.fingerprint(), messages, self.temperature, *images)
@@ -54,7 +59,11 @@ class Agent:
                 raw = self.backend.chat(messages, images=images, json_schema=json_schema,
                                         temperature=self.temperature)
             try:
-                obj = schema.model_validate(extract_json(raw))
+                data = extract_json(raw)
+                if looks_like_schema(data):
+                    raise ValueError("you returned the schema/template itself, not an answer; "
+                                     "fill in real values for every field")
+                obj = schema.model_validate(data)
             except (ValueError, ValidationError) as e:
                 last_err = str(e)[:800]
                 log.warning("  %s: invalid JSON (attempt %d): %s", self.role, attempt + 1, last_err[:160])

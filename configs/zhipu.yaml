@@ -1,0 +1,66 @@
+# Zhipu (open.bigmodel.cn): every model below is on the free list. One key in .env: ZHIPU_API_KEY
+#
+# Measured on 2026-12-03 (single calls):
+#   glm-4.7-flash   text, thinking on: ~12 s per JSON reply (thinking off breaks the JSON shape)
+#   glm-4.6v-flash  vision: ~3 s per image review
+#   cogview-3-flash image: ~8 s
+#   cogvideox-flash image-to-video: ~50 s for a ~5 s clip, no sound, "AI生成" watermark
+#
+# cogvideox-flash has no duration setting (~5 s clips), so shots are kept at about 5 s.
+# Video prompts are cut at 512 characters (API limit).
+# Upgrade path: glm-5.3-flash (paid, cheap) accepts video input, for planning and review.
+project_root: runs
+memory_budget_gb: 38
+cache: true
+
+backends:
+  glm_text:                       # screenwriter / storyboard / prompts
+    class_path: vidagent.backends.openai_compat.OpenAICompatChat
+    init_args:
+      base_url: https://open.bigmodel.cn/api/paas/v4
+      model: glm-4.7-flash
+      fallback_models: [glm-4-flash-250414]
+      retries: 7
+      api_key_env: ZHIPU_API_KEY
+      structured: json_object
+      timeout_s: 300
+  glm_vision:                     # keyframe picking / video QA
+    class_path: vidagent.backends.openai_compat.OpenAICompatChat
+    init_args:
+      base_url: https://open.bigmodel.cn/api/paas/v4
+      model: glm-4.6v-flash
+      fallback_models: [glm-4.1v-thinking-flash, glm-4v-flash]   # free too; used when the main one is overloaded
+      retries: 3
+      api_key_env: ZHIPU_API_KEY
+      structured: json_object
+      timeout_s: 300
+  image:
+    class_path: vidagent.backends.zhipu.ZhipuImage
+    init_args: {model: cogview-3-flash}
+  video:
+    class_path: vidagent.backends.zhipu.ZhipuVideo
+    init_args: {model: cogvideox-flash}
+
+roles:
+  screenwriter: glm_text
+  storyboard: glm_text
+  prompter: glm_text
+  selector: glm_vision
+  critic: glm_vision
+  portrait: image
+  keyframe: image
+  animator: video
+
+pipeline:
+  width: 1280
+  height: 720
+  fps: 24
+  max_shots: 4
+  default_shot_seconds: 5
+  keyframe_candidates: 2
+  max_video_retries: 1
+  pass_score: 7
+  review_frames: 4
+  language: zh
+  prompt_style: generic
+  seed: 42

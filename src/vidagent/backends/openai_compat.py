@@ -6,6 +6,7 @@ Used both as text LLM and as VLM (images are sent as base64 data URLs).
 from __future__ import annotations
 
 import base64
+import logging
 import mimetypes
 import os
 import shutil
@@ -16,6 +17,9 @@ from typing import Any
 import httpx
 
 from vidagent.backends.base import ChatBackend
+from vidagent.core.util import send_with_retry
+
+log = logging.getLogger("vidagent")
 
 
 class OpenAICompatChat(ChatBackend):
@@ -30,7 +34,11 @@ class OpenAICompatChat(ChatBackend):
         timeout_s: float = 600,
         max_tokens: int | None = None,
         extra_body: dict[str, Any] | None = None,
+        fallback_models: list[str] | None = None,  # same endpoint/key; used when `model` stays rate-limited
+        retries: int = 5,
     ):
+        self.fallback_models = list(fallback_models or [])
+        self.retries = retries
         self.base_url = base_url.rstrip("/")
         self.model = model
         self.api_key_env = api_key_env
@@ -72,9 +80,17 @@ class OpenAICompatChat(ChatBackend):
                 "name": json_schema.get("title", "output"), "schema": json_schema}}
         elif json_schema and self.structured == "json_object":
             body["response_format"] = {"type": "json_object"}
-        r = httpx.post(f"{self.base_url}/chat/completions", json=body, headers=self._headers(),
-                       timeout=self.timeout_s)
-        r.raise_for_status()
+        # Overloaded free tiers can stay at 429 for minutes: retry, then try each fallback model.
+        for model in [self.model, *self.fallback_models]:
+            body["model"] = model
+            r = send_with_retry(lambda: httpx.post(f"{self.base_url}/chat/completions", json=body,
+                                                   headers=self._headers(), timeout=self.timeout_s),
+                                attempts=self.retries)
+            if r.status_code != 429:
+                break
+            log.warning("  %s still rate-limited after %d tries", model, self.retries)
+        if r.status_code >= 400:
+            raise RuntimeError(f"chat {model} {r.status_code}: {r.text[:800]}")
         return r.json()["choices"][0]["message"]["content"] or ""
 
     def unload(self) -> None:

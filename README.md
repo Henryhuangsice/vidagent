@@ -1,13 +1,26 @@
 # vidagent — 本地多 Agent 视频生成 Harness
 
+**中文 · [English](#english)**
+
 给一个创意，自动完成 剧本 → 分镜 → 提示词 → 角色立绘 → 关键帧 → 视频 → 质检重试 → 剪辑成片。
-模型全部是**可替换的后端插件**：现在接开源模型（LTX-2.x / Wan2.2 / Qwen），以后接你自己训练的模型，上层不用改。
+模型全部是**可替换的后端插件**：现在接开源模型（LTX-2.x / Wan2.2 / Qwen）或云端 API（智谱、Claude、fal.ai），以后接你自己训练的模型，上层不用改。
 
 设计参考了 [ViMax](https://github.com/HKUDS/ViMax)（角色/场景抽取、角色立绘做一致性锚点、
 多候选关键帧 + VLM 择优、`class_path + init_args` 配置后端），并加上了本地部署需要的工程能力。
 
+## 演示：《橘色涟漪》
+
+用智谱免费模型端到端实跑（2026-12-03）：4 个镜头，20 秒，费用 0；质检自动打分，1 个镜头被要求重拍。
+
+![橘色涟漪](docs/media/orange-ripples-preview.gif)
+
+[观看完整成片（MP4）](docs/media/orange-ripples.mp4) · [技术报告：用了什么、怎么做、实测数据、后续计划](docs/TECHNICAL_REPORT.md)
+
+![审片界面](docs/media/review-ui.jpg)
+
 ## 文档
 
+- [技术报告 / Technical Report](docs/TECHNICAL_REPORT.md)（中英双语）：技术栈、设计、真实模型实跑结果、后续计划
 - [技术文档](docs/技术文档.md)：架构、模块、数据模型、流水线、后端接口、API
 - [使用文档](docs/使用文档.md)：安装、界面操作、命令行、本地/云端配置、常见问题
 - [工作计划](docs/工作计划.md)：当前状态、下一阶段任务与完成标准
@@ -63,7 +76,7 @@ idea ─► Screenwriter ─► StoryboardArtist ─► PromptEngineer          
    或者用 `CommandVideo` 直接包一个 MLX 版 LTX-2.x 命令行（见 `backends/command.py`）。
 3. 运行：`uv run vidagent run "你的创意" -c configs/local.yaml --until storyboard`，先看分镜再继续。
 
-## 云端 API（`configs/cloud.yaml` / `configs/hybrid.yaml`）
+## 云端 API（`configs/zhipu.yaml` / `configs/cloud.yaml` / `configs/hybrid.yaml`）
 
 本地方案保留不变，云端是并列的另一组后端，界面上直接切换：
 
@@ -73,6 +86,7 @@ idea ─► Screenwriter ─► StoryboardArtist ─► PromptEngineer          
 | `local` | 本地 LM Studio（Qwen） | 本地 ComfyUI | — |
 | `hybrid` | 本地 LM Studio（Qwen） | fal.ai（FLUX / LTX-2） | `FAL_KEY` |
 | `cloud` | Claude（`claude-opus-5-5`） | fal.ai（FLUX / LTX-2） | `ANTHROPIC_API_KEY`（或 `ant auth login`）+ `FAL_KEY` |
+| `zhipu` | 智谱 GLM-4.7-Flash / GLM-4.6V-Flash（免费） | 智谱 CogView-3-Flash / CogVideoX-Flash（免费） | `ZHIPU_API_KEY` |
 
 1. `cp .env.example .env`，填入密钥（`.env` 不会被提交；界面会实时检测，缺密钥时禁止开跑）。
 2. 首次付费运行前，到 `https://fal.ai/models/<模型id>` 核对参数名，改 YAML 里的 `arguments` / `output`。
@@ -83,6 +97,9 @@ idea ─► Screenwriter ─► StoryboardArtist ─► PromptEngineer          
 - `backends/anthropic_chat.py`：官方 SDK；结构化 JSON 输出、图片输入、`effort` 控制思考深度，默认开启服务端拒答回退（`fallbacks: "default"`）。
 - `backends/fal.py`：fal 队列 API（提交 → 轮询 → 取结果 → 下载）；本地图片以 data URI 内联上传；
   云端视频常只支持 6/8/10 秒，`duration_choices` 取能覆盖镜头的最短档，剪辑时再裁回分镜时长。
+- `backends/zhipu.py`：智谱生图（同步）与图生视频（提交 → 轮询 `async-result` → 下载）；按模型支持的尺寸取最接近的宽高比。
+  文本 / 视觉模型走 `OpenAICompatChat`，配置了 `fallback_models`：主模型持续限流时自动换用其他免费模型。
+  免费档会突发限流，所有请求对 429 / 5xx 指数退避重试。实测数据见 [技术报告](docs/TECHNICAL_REPORT.md)。
 
 > 换模型 = 改 YAML。新增一种后端 = 继承 `backends/base.py` 里的 `ChatBackend / ImageBackend / VideoBackend`。
 
@@ -92,13 +109,14 @@ idea ─► Screenwriter ─► StoryboardArtist ─► PromptEngineer          
 src/vidagent/
   schemas.py            所有结构化数据
   core/                 config / context / cache / scheduler / tracing / store / util
-  backends/             base, mock, openai_compat, comfyui, command, anthropic_chat, fal
+  backends/             base, mock, openai_compat, comfyui, command, anthropic_chat, fal, zhipu
   agents/               writers(编剧/分镜/提示词)  reviewers(选帧/质检)  editor(剪辑)
   pipelines/idea2video  主流水线
   cli.py                vidagent run / resume / status / ui
   server.py             Web API（任务队列、单镜头编辑、文件服务）
   web/                  前端单页（index.html / app.css / app.js，无需构建）
-configs/                mock（测试） demo（演示） local（本地） hybrid（本地+云） cloud（全云端）
+configs/                mock（测试） demo（演示） local（本地） hybrid（本地+云） cloud（全云端） zhipu（智谱免费模型）
+docs/media/             演示成片、预览动图、界面截图
 workflows/              ComfyUI API 模板（自行导出）
 tests/                  端到端 mock 测试 + 单元测试
 ```
@@ -114,8 +132,38 @@ tests/                  端到端 mock 测试 + 单元测试
 
 - [x] 阶段 1：数据结构 / 编排 / 缓存 / 调度 / 追踪 / Mock 全流程
 - [x] 阶段 1.6：云端 API 后端（Claude + fal.ai）、混合模式、`.env` 密钥管理
-- [ ] 阶段 2：接入 ComfyUI + LTX-2.x，实测单镜头耗时；云端首跑核对参数与成本
+- [x] 阶段 2a：云端首跑——智谱免费模型端到端出片（4 镜 20 秒，见上方演示）
+- [ ] 阶段 2b：接入 ComfyUI + LTX-2.x，实测单镜头耗时；fal.ai 首跑核对参数与成本
 - [ ] 阶段 3：TTS 配音（视频后端不出声时）、保留质检最高分版本、镜头间首尾帧衔接
 - [x] 阶段 1.5：Web 审片界面（FastAPI + 原生前端）：进度、分镜墙、单镜头编辑重做、角色编辑、日志
 - [ ] 阶段 4：评估集（固定 20–50 个创意自动打分回归）
 - [ ] 阶段 5：MCP 服务端，暴露流水线给 Claude Code 等 Agent 调用；接入自训模型
+
+---
+
+## English
+
+**vidagent** is a multi-agent video generation harness. From a one-line idea it writes a script,
+plans shots, writes prompts, draws character portraits and keyframes, animates each shot, reviews
+the result with a vision model (reshooting failures), and edits the final film with ffmpeg.
+Every model is a pluggable backend declared in YAML: offline mocks, local models (LM Studio / Ollama
++ ComfyUI), or cloud APIs (Zhipu, Claude, fal.ai).
+
+**Demo**: *Orange Ripples* (above) was made end to end with Zhipu's free models on 2026-12-03:
+4 shots, 20 seconds, zero cost; the critic scored each shot and sent one back for a reshoot.
+See the [Technical Report](docs/TECHNICAL_REPORT.md#english) for the stack, design, measured
+timings, known issues and roadmap.
+
+```bash
+uv sync
+uv run pytest -q                                         # 21 offline tests
+uv run vidagent run "a girl finds her lost cat after the rain" -c configs/mock.yaml   # no models needed
+PYTHONPATH=src uv run python -m vidagent.cli ui          # review UI at http://127.0.0.1:7860
+```
+
+To use real models, copy `.env.example` to `.env`, add the key for the config you pick
+(`ZHIPU_API_KEY` for `configs/zhipu.yaml`), and run with `-c configs/<name>.yaml`.
+
+The design draws on [ViMax](https://github.com/HKUDS/ViMax); vidagent adds incremental redo and
+resumable runs, caching, memory scheduling, tracing, a review UI and the real-model hardening
+described in the report.
