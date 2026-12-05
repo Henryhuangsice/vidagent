@@ -26,9 +26,13 @@
 
 Agent v2 比 uniform-32 高 6.7 个点，但 n=30 时配对检验不显著（p = 0.73）。开发集上 v1 反而低于 uniform-32。完整的置信区间、Bad Case 分析和负结果都在文档里。
 
-- 技术文档：[docs/LONG_VIDEO_QA.md](https://github.com/Henryhuangsice/vidagent/blob/feat/long-video-qa/docs/LONG_VIDEO_QA.md)（中英双语）
-- 逐题结果：[docs/results](https://github.com/Henryhuangsice/vidagent/blob/feat/long-video-qa/docs/results)
-- 代码在 `feat/long-video-qa` 分支，见 [PR #2](https://github.com/Henryhuangsice/vidagent/pull/2)
+- 技术文档：[docs/LONG_VIDEO_QA.md](docs/LONG_VIDEO_QA.md)（中英双语）
+- 逐题结果：[docs/results](docs/results)
+
+```bash
+uv sync --extra longvideo
+vidagent lvqa run -c configs/lvqa_mlx.yaml -m blind uniform-32 agent agent-v2   # 本地 Qwen3-VL-8B，无需 API Key
+```
 
 ## 演示：《橘色涟漪》
 
@@ -39,18 +43,6 @@ Agent v2 比 uniform-32 高 6.7 个点，但 n=30 时配对检验不显著（p =
 [观看完整成片（MP4）](docs/media/orange-ripples.mp4) · [技术报告：用了什么、怎么做、实测数据、后续计划](docs/TECHNICAL_REPORT.md)
 
 ![审片界面](docs/media/review-ui.jpg)
-
-## 长视频问答 Agent（Video-MME）
-
-在同一个 harness 上搭建的长视频理解 Agent：用 LangGraph 编排镜头切分、抽帧、SigLIP 检索关键片段、VLM 定位证据，最后回答并附上时间戳。
-在 Video-MME long 子集上，与 blind、均匀采样（同帧数对照）配对比较，并做逐题 Bad Case 归因，再到留出集上验证改进。
-留出集（30 题）结果：blind 36.7%，uniform-32 46.7%，agent v2 53.3%，agent v2 + 字幕 56.7%；差异方向一致，但 n=30 下统计上不显著，文档里有完整的置信区间和负结果分析。
-详见 [长视频问答技术文档 / Long-Video QA](docs/LONG_VIDEO_QA.md)（中英双语）。
-
-```bash
-uv sync --extra longvideo
-vidagent lvqa run -c configs/lvqa_mlx.yaml -m blind uniform-32 agent   # 本地 Qwen3-VL-8B，无需 API Key
-```
 
 ## 文档
 
@@ -188,7 +180,7 @@ shot segmentation, SigLIP frame retrieval, VLM evidence grounding (local Qwen3-V
 with timestamps. On held-out Video-MME long videos (30 questions) it scores 53.3% (v2) and 56.7%
 (v2 + subtitles), against 46.7% for equal-budget uniform sampling and 36.7% blind. The direction is
 consistent, but the differences are not significant at n = 30. See
-[docs/LONG_VIDEO_QA.md](https://github.com/Henryhuangsice/vidagent/blob/feat/long-video-qa/docs/LONG_VIDEO_QA.md#english) and [PR #2](https://github.com/Henryhuangsice/vidagent/pull/2).
+[docs/LONG_VIDEO_QA.md](docs/LONG_VIDEO_QA.md#english).
 
 **Demo**: *Orange Ripples* (above) was made end to end with Zhipu's free models on 2026-12-03:
 4 shots, 20 seconds, zero cost; the critic scored each shot and sent one back for a reshoot.
@@ -204,12 +196,6 @@ PYTHONPATH=src uv run python -m vidagent.cli ui          # review UI at http://1
 
 To use real models, copy `.env.example` to `.env`, add the key for the config you pick
 (`ZHIPU_API_KEY` for `configs/zhipu.yaml`), and run with `-c configs/<name>.yaml`.
-
-**Long-video QA.** The same harness also runs a LangGraph long-video QA agent: shot segmentation,
-SigLIP frame retrieval, VLM evidence grounding, and answers with timestamps. It is benchmarked on
-Video-MME (long) against blind and equal-budget uniform baselines, with paired statistics, a
-bad-case analysis and a held-out check (30 questions: blind 36.7%, uniform-32 46.7%, agent v2 53.3%,
-agent v2 + subtitles 56.7%; consistent direction, not significant at n = 30). See [Long-Video QA](docs/LONG_VIDEO_QA.md#english).
 
 The design draws on [ViMax](https://github.com/HKUDS/ViMax); vidagent adds incremental redo and
 resumable runs, caching, memory scheduling, tracing, a review UI and the real-model hardening
