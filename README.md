@@ -18,6 +18,17 @@
 
 ![审片界面](docs/media/review-ui.jpg)
 
+## 长视频问答 Agent（Video-MME）
+
+在同一个 harness 上搭建的长视频理解 Agent：用 LangGraph 编排镜头切分、抽帧、SigLIP 检索关键片段、VLM 定位证据，最后回答并附上时间戳。
+在 Video-MME long 子集上，与 blind、均匀采样（同帧数对照）配对比较，并做逐题 Bad Case 归因，再到留出集上验证改进。
+详见 [长视频问答技术文档 / Long-Video QA](docs/LONG_VIDEO_QA.md)（中英双语）。
+
+```bash
+uv sync --extra longvideo
+vidagent lvqa run -c configs/lvqa_mlx.yaml -m blind uniform-32 agent   # 本地 Qwen3-VL-8B，无需 API Key
+```
+
 ## 文档
 
 - [技术报告 / Technical Report](docs/TECHNICAL_REPORT.md)（中英双语）：技术栈、设计、真实模型实跑结果、后续计划
@@ -156,13 +167,18 @@ timings, known issues and roadmap.
 
 ```bash
 uv sync
-uv run pytest -q                                         # 21 offline tests
+uv run pytest -q                                         # offline tests
 uv run vidagent run "a girl finds her lost cat after the rain" -c configs/mock.yaml   # no models needed
 PYTHONPATH=src uv run python -m vidagent.cli ui          # review UI at http://127.0.0.1:7860
 ```
 
 To use real models, copy `.env.example` to `.env`, add the key for the config you pick
 (`ZHIPU_API_KEY` for `configs/zhipu.yaml`), and run with `-c configs/<name>.yaml`.
+
+**Long-video QA.** The same harness also runs a LangGraph long-video QA agent: shot segmentation,
+SigLIP frame retrieval, VLM evidence grounding, and answers with timestamps. It is benchmarked on
+Video-MME (long) against blind and equal-budget uniform baselines, with paired statistics, a
+bad-case analysis and a held-out check. See [Long-Video QA](docs/LONG_VIDEO_QA.md#english).
 
 The design draws on [ViMax](https://github.com/HKUDS/ViMax); vidagent adds incremental redo and
 resumable runs, caching, memory scheduling, tracing, a review UI and the real-model hardening

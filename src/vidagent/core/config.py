@@ -33,6 +33,7 @@ class Config(BaseModel):
     backends: dict[str, dict[str, Any]]
     roles: dict[str, str]
     pipeline: PipelineParams = PipelineParams()
+    lvqa: dict[str, Any] = {}     # long-video QA params (vidagent.longvideo), unused by idea2video
 
     @classmethod
     def load(cls, path: str | Path) -> "Config":
@@ -50,8 +51,8 @@ def instantiate(spec: dict[str, Any], name: str) -> Any:
     return obj
 
 
-def build_backends(cfg: Config) -> dict[str, Any]:
-    missing = [r for r in REQUIRED_ROLES if r not in cfg.roles]
+def build_backends(cfg: Config, required_roles: tuple[str, ...] = REQUIRED_ROLES) -> dict[str, Any]:
+    missing = [r for r in required_roles if r not in cfg.roles]
     if missing:
         raise ValueError(f"config.roles missing: {missing}")
     backends = {name: instantiate(spec, name) for name, spec in cfg.backends.items()}

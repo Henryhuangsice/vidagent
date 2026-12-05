@@ -1,0 +1,37 @@
+# Long-video QA on Video-MME with a local VLM (Apple silicon, no API key, no rate limit).
+#   uv sync --extra longvideo
+#   vidagent lvqa fetch -c configs/lvqa_mlx.yaml          # annotations, subtitles, subset videos
+#   vidagent lvqa run   -c configs/lvqa_mlx.yaml -m blind uniform-16 uniform-32 agent
+#   vidagent lvqa report runs/lvqa
+project_root: runs/lvqa
+memory_budget_gb: 30
+cache: true
+
+backends:
+  qwen3vl:
+    class_path: vidagent.backends.mlx_vlm.MLXVLMChat
+    init_args:
+      # HF id works too (mlx-community/Qwen3-VL-8B-Instruct-4bit); this is the sha256-verified
+      # ModelScope copy from scripts/mirror_fetch.py
+      model: ~/Desktop/vidagent-data/models/Qwen3-VL-8B-Instruct-4bit
+      max_tokens: 1024
+      mem_gb: 8
+
+roles:            # one VLM plays all three roles; point any role at another backend to mix models
+  planner: qwen3vl
+  grounder: qwen3vl
+  answerer: qwen3vl
+
+lvqa:
+  data_root: ~/Desktop/vidagent-data/videomme
+  out_dir: runs/lvqa
+  embedder: ~/Desktop/vidagent-data/models/siglip2-base-patch16-384   # google/siglip2-base-patch16-384
+  mirror: modelscope   # hf | modelscope (byte-identical zips)
+  duration: long
+  n_videos: 20     # nested: 30 contains these 20
+  seed: 0
+  agent:
+    overview_frames: 16
+    frames_per_round: 8
+    max_rounds: 2   # 16 + 2 x 8 = 32 frames, same budget as uniform-32
+    answer_frames: 12

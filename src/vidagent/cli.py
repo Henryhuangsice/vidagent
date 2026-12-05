@@ -4,6 +4,7 @@
   vidagent run "..." -c configs/local.yaml --until storyboard   # pause to edit the storyboard
   vidagent resume runs/<id>                                      # continue / redo only what changed
   vidagent status runs/<id>
+  vidagent lvqa run -c configs/lvqa_mlx.yaml -m blind uniform-32 agent   # long-video QA benchmark
 """
 
 from __future__ import annotations
@@ -64,6 +65,31 @@ def cmd_ui(a) -> int:
     return 0
 
 
+def cmd_lvqa(a) -> int:
+    from vidagent.longvideo import evaluate
+
+    if a.action == "report":
+        print(evaluate.report(Path(a.target or "runs/lvqa")))
+        return 0
+    runner = evaluate.Runner(a.config, Path(a.out) if a.out else None)
+    if a.n_videos:
+        runner.cfg.lvqa["n_videos"] = a.n_videos
+    if a.action == "fetch":
+        from vidagent.longvideo.data import HF
+        import httpx
+
+        root = runner.data.root
+        for name, rel in (("test.parquet", "videomme/test-00000-of-00001.parquet"), ("subtitle.zip", "subtitle.zip")):
+            if not (root / name).exists():
+                (root / name).write_bytes(httpx.get(f"{HF}/{rel}", follow_redirects=True, timeout=600).content)
+        for v in dict.fromkeys(q.video for q in runner.subset()):
+            print(v, runner.data.fetch(v))
+        return 0
+    runner.run(a.methods, limit_videos=a.limit, offset=a.offset)
+    print(evaluate.report(runner.out))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="vidagent")
     ap.add_argument("-v", "--verbose", action="store_true")
@@ -92,6 +118,17 @@ def main(argv: list[str] | None = None) -> int:
     u.add_argument("--host", default="127.0.0.1")
     u.add_argument("--port", type=int, default=7860)
     u.set_defaults(fn=cmd_ui)
+
+    q = sub.add_parser("lvqa", help="long-video QA benchmark (Video-MME): fetch | run | report")
+    q.add_argument("action", choices=["fetch", "run", "report"])
+    q.add_argument("target", nargs="?", help="report: results dir (default runs/lvqa)")
+    q.add_argument("-c", "--config", default="configs/lvqa_mlx.yaml")
+    q.add_argument("-m", "--methods", nargs="+", default=["blind", "uniform-16", "uniform-32", "agent"])
+    q.add_argument("--limit", type=int, help="only the first N videos of the subset")
+    q.add_argument("--offset", type=int, default=0, help="skip the first N videos (held-out split: --n-videos 30 --offset 20)")
+    q.add_argument("--n-videos", type=int, help="override lvqa.n_videos")
+    q.add_argument("--out", help="results dir (default lvqa.out_dir)")
+    q.set_defaults(fn=cmd_lvqa)
 
     a = ap.parse_args(argv)
     from vidagent.core.env import load_dotenv

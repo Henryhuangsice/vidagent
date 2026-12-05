@@ -1,0 +1,138 @@
+{
+ "644-3": {
+  "cause": "needs_audio",
+  "note": "speaker's '20 years' estimate is spoken"
+ },
+ "652-1": {
+  "cause": "needs_audio",
+  "note": "scientist's reason is narrated"
+ },
+ "652-3": {
+  "cause": "needs_audio",
+  "note": "Green's research finding is narrated"
+ },
+ "658-1": {
+  "cause": "needs_audio",
+  "note": "lava-tube explanation is narrated"
+ },
+ "662-2": {
+  "cause": "needs_audio",
+  "note": "content of 911 calls is audio"
+ },
+ "716-3": {
+  "cause": "needs_audio",
+  "note": "interview content"
+ },
+ "782-3": {
+  "cause": "needs_audio",
+  "note": "relationship is stated in narration"
+ },
+ "805-2": {
+  "cause": "needs_audio",
+  "note": "guessed vs actual prices are spoken"
+ },
+ "836-3": {
+  "cause": "needs_audio",
+  "note": "reason is narrated"
+ },
+ "752-2": {
+  "cause": "needs_audio",
+  "note": "why Perez was elected is narrated"
+ },
+ "752-3": {
+  "cause": "needs_audio",
+  "note": "tactical critique is narrated"
+ },
+ "651-1": {
+  "cause": "retrieval_miss",
+  "note": "planner said global, overview said sufficient: never searched; SigLIP finds whales at 00:00:38-00:03:02"
+ },
+ "694-2": {
+  "cause": "retrieval_miss",
+  "note": "scene with the son never retrieved; uniform-32 caught it"
+ },
+ "840-2": {
+  "cause": "retrieval_miss",
+  "note": "letter-choice screen not among seen frames"
+ },
+ "752-1": {
+  "cause": "retrieval_miss",
+  "note": "stopped after 16 overview frames; uniform-32 (32 frames) right"
+ },
+ "770-3": {
+  "cause": "retrieval_miss",
+  "note": "saw round 1 and 3 scores, never round 5"
+ },
+ "658-2": {
+  "cause": "perception",
+  "note": "spectrum x-axis unreadable at 640 px, no hi-res zoom (needs_text=false)"
+ },
+ "840-1": {
+  "cause": "perception",
+  "note": "misidentified the food item"
+ },
+ "840-3": {
+  "cause": "perception",
+  "note": "read the other team's counter (15/26)"
+ },
+ "770-2": {
+  "cause": "perception",
+  "note": "splash size not judged from single frames"
+ },
+ "644-1": {
+  "cause": "reasoning",
+  "note": "right topic (SETI) but chose 'None of the above'"
+ },
+ "694-1": {
+  "cause": "reasoning",
+  "note": "plot (father's revenge) not inferred from scenes"
+ },
+ "797-2": {
+  "cause": "reasoning",
+  "note": "'All of the above' option mishandled"
+ },
+ "805-3": {
+  "cause": "reasoning",
+  "note": "game-show context read as idol/fan"
+ },
+ "827-1": {
+  "cause": "reasoning",
+  "note": "negation ('does not do on her own') mishandled"
+ },
+ "836-1": {
+  "cause": "temporal",
+  "note": "answered for the wrong moment ('first meeting with agent')"
+ },
+ "770-1": {
+  "cause": "temporal",
+  "note": "ordered divers over the whole video, not the opening section"
+ },
+ "797-1": {
+  "cause": "counting",
+  "note": "counted 3 of 5 magic acts"
+ },
+ "805-1": {
+  "cause": "counting",
+  "note": "quiz answers counted from sparse frames"
+ },
+ "747-2": {
+  "cause": "counting",
+  "note": "goals in an interval"
+ },
+ "747-3": {
+  "cause": "counting",
+  "note": "timeouts over a full match"
+ },
+ "652-2": {
+  "cause": "evidence_ignored",
+  "note": "rocket frames (00:43:18, 00:43:42) were shown to the Answerer, which still said 'no rocket'; stale overview notes"
+ },
+ "878-3": {
+  "cause": "ambiguous",
+  "note": "'animals in the wild' vs gold 'wild animals in rivers'"
+ },
+ "891-3": {
+  "cause": "format_failure",
+  "note": "Grounder JSON broke at the same character on all 3 retries (temperature 0)"
+ }
+}

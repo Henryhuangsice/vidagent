@@ -25,6 +25,7 @@ class Agent:
     system: str = "You are a helpful assistant."
     temperature: float = 0.7
     max_parse_retries: int = 3
+    retry_temperature_step: float = 0.3  # at temperature 0 a retry would reproduce the same broken output
 
     def system_prompt(self) -> str:
         return self.system
@@ -57,7 +58,7 @@ class Agent:
             with self.ctx.scheduler.use(self.backend), \
                  self.ctx.tracer.span("llm", self.role, backend=self.backend.name, attempt=attempt):
                 raw = self.backend.chat(messages, images=images, json_schema=json_schema,
-                                        temperature=self.temperature)
+                                        temperature=self.temperature + attempt * self.retry_temperature_step)
             try:
                 data = extract_json(raw)
                 if looks_like_schema(data):
