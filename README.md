@@ -8,6 +8,28 @@
 设计参考了 [ViMax](https://github.com/HKUDS/ViMax)（角色/场景抽取、角色立绘做一致性锚点、
 多候选关键帧 + VLM 择优、`class_path + init_args` 配置后端），并加上了本地部署需要的工程能力。
 
+## 长视频问答 Agent（Video-MME）
+
+在同一个 harness 上搭建的长视频理解 Agent：用 LangGraph 编排镜头切分、抽帧、SigLIP 检索关键片段、VLM（本地 Qwen3-VL-8B）定位证据，最后回答并附上证据时间戳。
+在 Video-MME long 子集上，与不看画面的 blind、同帧数均匀采样做配对比较，在开发集上做逐题 Bad Case 归因，再在没看过的留出集上验证改进。
+
+**留出集结果**（10 个长视频，30 题，30–60 分钟/视频）：
+
+| 方法 | 准确率 | 95% CI | 说明 |
+|---|---|---|---|
+| blind | 36.7% | 20.0–53.3 | 只看题目，不看画面 |
+| uniform-32 | 46.7% | 30.0–63.3 | 均匀抽 32 帧（同帧数对照） |
+| Agent v1 | 50.0% | 33.3–66.7 | 检索 + 证据定位，可提前停止 |
+| Agent v2 | 53.3% | 36.7–70.0 | 按 Bad Case 改进：用满帧预算，帧优先于笔记 |
+| uniform-32 + 字幕 | 53.3% | 36.7–70.0 | |
+| **Agent v2 + 字幕** | **56.7%** | 36.7–73.3 | |
+
+Agent v2 比 uniform-32 高 6.7 个点，但 n=30 时配对检验不显著（p = 0.73）。开发集上 v1 反而低于 uniform-32。完整的置信区间、Bad Case 分析和负结果都在文档里。
+
+- 技术文档：[docs/LONG_VIDEO_QA.md](https://github.com/Henryhuangsice/vidagent/blob/feat/long-video-qa/docs/LONG_VIDEO_QA.md)（中英双语）
+- 逐题结果：[docs/results](https://github.com/Henryhuangsice/vidagent/blob/feat/long-video-qa/docs/results)
+- 代码在 `feat/long-video-qa` 分支，见 [PR #2](https://github.com/Henryhuangsice/vidagent/pull/2)
+
 ## 演示：《橘色涟漪》
 
 用智谱免费模型端到端实跑（2026-12-03）：4 个镜头，20 秒，费用 0；质检自动打分，1 个镜头被要求重拍。
@@ -160,6 +182,13 @@ plans shots, writes prompts, draws character portraits and keyframes, animates e
 the result with a vision model (reshooting failures), and edits the final film with ffmpeg.
 Every model is a pluggable backend declared in YAML: offline mocks, local models (LM Studio / Ollama
 + ComfyUI), or cloud APIs (Zhipu, Claude, fal.ai).
+
+**Long-video QA agent (Video-MME).** The same harness runs a LangGraph long-video QA agent:
+shot segmentation, SigLIP frame retrieval, VLM evidence grounding (local Qwen3-VL-8B), and answers
+with timestamps. On held-out Video-MME long videos (30 questions) it scores 53.3% (v2) and 56.7%
+(v2 + subtitles), against 46.7% for equal-budget uniform sampling and 36.7% blind. The direction is
+consistent, but the differences are not significant at n = 30. See
+[docs/LONG_VIDEO_QA.md](https://github.com/Henryhuangsice/vidagent/blob/feat/long-video-qa/docs/LONG_VIDEO_QA.md#english) and [PR #2](https://github.com/Henryhuangsice/vidagent/pull/2).
 
 **Demo**: *Orange Ripples* (above) was made end to end with Zhipu's free models on 2026-12-03:
 4 shots, 20 seconds, zero cost; the critic scored each shot and sent one back for a reshoot.
