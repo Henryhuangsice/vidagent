@@ -103,6 +103,73 @@ def extract_json(text: str) -> Any:
     return obj
 
 
+def repair_truncated_json(text: str, max_backoff: int = 64) -> Any:
+    """Recover the complete prefix of a JSON object that was cut off mid-generation
+    (max_tokens hit while the model kept enumerating). Closes an open string, drops a
+    dangling key or comma and closes open brackets; if that still does not parse, backs off
+    to the previous structural comma and tries again. Raises ValueError if nothing parses."""
+    text = _THINK.sub("", text).strip()
+    m = _FENCE.search(text)
+    if m:
+        text = m.group(1)
+    start = text.find("{")
+    if start < 0:
+        raise ValueError("no JSON object found in model output")
+    text = text[start:]
+    commas: list[int] = []  # positions of commas outside strings
+    stack: list[str] = []
+    in_str = esc = False
+    for i, ch in enumerate(text):
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+        elif ch == '"':
+            in_str = True
+        elif ch in "{[":
+            stack.append("}" if ch == "{" else "]")
+        elif ch in "}]" and stack:
+            stack.pop()
+            if not stack:
+                return json.loads(text[: i + 1])  # complete object after all
+        elif ch == ",":
+            commas.append(i)
+
+    def close(s: str) -> str:
+        st: list[str] = []
+        q = e = False
+        for ch in s:
+            if q:
+                if e:
+                    e = False
+                elif ch == "\\":
+                    e = True
+                elif ch == '"':
+                    q = False
+            elif ch == '"':
+                q = True
+            elif ch in "{[":
+                st.append("}" if ch == "{" else "]")
+            elif ch in "}]" and st:
+                st.pop()
+        if q:
+            s += '"'
+        s = re.sub(r'[,:\s]+$', "", s)
+        s = re.sub(r',\s*"[^"]*"$', "", s) if st and st[-1] == "}" and s.rstrip().endswith('"') and \
+            re.search(r'[{,]\s*"[^"]*"$', s) else s  # dangling key without value
+        return s + "".join(reversed(st))
+
+    for cut in [len(text), *reversed(commas)][:max_backoff]:
+        try:
+            return json.loads(close(text[:cut]))
+        except json.JSONDecodeError:
+            continue
+    raise ValueError("could not repair truncated JSON")
+
+
 # ------------------------------------------------------------------ ffmpeg
 
 

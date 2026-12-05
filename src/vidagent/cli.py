@@ -125,7 +125,7 @@ def main(argv: list[str] | None = None) -> int:
     q.add_argument("-c", "--config", default="configs/lvqa_mlx.yaml")
     q.add_argument("-m", "--methods", nargs="+", default=["blind", "uniform-16", "uniform-32", "agent"])
     q.add_argument("--limit", type=int, help="only the first N videos of the subset")
-    q.add_argument("--offset", type=int, default=0, help="skip the first N videos (held-out split: --n-videos 30 --offset 20)")
+    q.add_argument("--offset", type=int, default=0, help="skip the videos of the N-video subset (held-out split: --n-videos 30 --offset 20)")
     q.add_argument("--n-videos", type=int, help="override lvqa.n_videos")
     q.add_argument("--out", help="results dir (default lvqa.out_dir)")
     q.set_defaults(fn=cmd_lvqa)

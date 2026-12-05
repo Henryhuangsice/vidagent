@@ -54,6 +54,25 @@ def test_subset_is_stratified_and_nested():
     assert len(vs) == 20 and len(vb) == 30 and vs <= vb
     assert len(small) == 60  # all three questions per video
     assert sum(v.startswith("K") for v in vb) == 9
+    # the list is grouped by domain, so the dev set is NOT the first 20 entries of the big list
+    order = list(dict.fromkeys(q.video for q in big))
+    assert set(order[:20]) != vs
+
+
+def test_heldout_split_excludes_dev_videos(tmp_path, monkeypatch):
+    from vidagent.longvideo import evaluate
+
+    b = _bench({"K": 90, "L": 70, "S": 50, "F": 40, "A": 40, "M": 10})
+    seen = []
+    r = evaluate.Runner.__new__(evaluate.Runner)
+    r.cfg = Config(backends={}, roles={}, lvqa={"duration": "long", "n_videos": 30, "seed": 0})
+    r.data, r.out = b, tmp_path
+    monkeypatch.setattr(r, "subset", lambda: b.subset("long", 30, 0), raising=False)
+    monkeypatch.setattr(r, "index", lambda v: seen.append(v), raising=False)
+    monkeypatch.setattr(r, "run_one", lambda m, q, ix: {"qid": q.qid, "pred": "A", "correct": True}, raising=False)
+    r.run(["uniform-32"], offset=20)
+    dev = {q.video for q in b.subset("long", 20, 0)}
+    assert len(seen) == 10 and not set(seen) & dev
 
 
 # ------------------------------------------------------------------ remote zip
@@ -261,3 +280,55 @@ def test_parse_retries_raise_temperature(tmp_path):
 
     assert A(_ctx(tmp_path, Flaky())).ask(M, "hi").x == 1
     assert temps == [0.0, 0.3, 0.6]
+
+
+def test_repair_truncated_json():
+    from vidagent.core.util import repair_truncated_json as rep
+
+    cut = '{\n "answer": "B",\n "confidence": 0.95,\n "evidence_times": ["00:02:33", "00:04:16"],\n "rationale": "The score at 00:16:12 is LIT 26, HUN 16. The score at'
+    assert rep(cut) == {"answer": "B", "confidence": 0.95, "evidence_times": ["00:02:33", "00:04:16"],
+                        "rationale": "The score at 00:16:12 is LIT 26, HUN 16. The score at"}
+    assert rep('{"a": 1, "xs": ["p", "q", "r') == {"a": 1, "xs": ["p", "q", "r"]}
+    assert rep('{"a": 1, "b"') == {"a": 1}                       # dangling key dropped
+    assert rep('{"a": 1, "b": ') == {"a": 1}
+    assert rep('{"a": {"x": [1, 2, {"y": 3') == {"a": {"x": [1, 2, {"y": 3}]}}
+    assert rep('```json\n{"a": "q\\"x') == {"a": 'q"x'}
+    with pytest.raises(ValueError):
+        rep("no json here")
+
+
+def test_truncated_reply_is_salvaged_or_retried_without_echo(tmp_path):
+    from pydantic import BaseModel
+
+    from vidagent.agents.base import Agent
+
+    seen = []
+
+    class Looping(ChatBackend):
+        def chat(self, messages, *, images=None, json_schema=None, temperature=0.0):
+            seen.append(messages)
+            if len(seen) == 1:  # required field missing from the cut-off prefix: cannot salvage
+                return '{"items": ["a", "a", "a", "a'
+            return '{"items": ["a"], "summary": "ok"}'
+
+    class M(BaseModel):
+        items: list[str]
+        summary: str
+
+    class A(Agent):
+        role = "planner"
+        temperature = 0.0
+
+    assert A(_ctx(tmp_path, Looping())).ask(M, "hi").summary == "ok"
+    retry = seen[1]
+    assert len(retry) == 2 and all(m["role"] != "assistant" for m in retry)   # broken reply not echoed
+    assert "cut off" in retry[-1]["content"]
+
+    class Answerish(ChatBackend):
+        def chat(self, messages, *, images=None, json_schema=None, temperature=0.0):
+            seen.append(1)
+            return '{"items": ["a"], "summary": "the score at 00:01 is 3, the score at'
+
+    seen.clear()
+    assert A(_ctx(tmp_path / "b", Answerish())).ask(M, "hi").summary.startswith("the score")
+    assert len(seen) == 1                                                        # salvaged, no retry

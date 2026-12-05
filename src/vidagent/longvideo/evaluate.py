@@ -115,7 +115,14 @@ class Runner:
         by_video: dict[str, list[Question]] = defaultdict(list)
         for q in qs:
             by_video[q.video].append(q)
-        videos = list(by_video)[offset:]
+        videos = list(by_video)
+        if offset:
+            # Held-out = the first `offset` videos' complement. subset() lists videos grouped by
+            # domain, so n=20 is contained in n=30 but is not its first 20 entries: slicing the
+            # list would mix dev videos into the held-out split.
+            lv = self.cfg.lvqa
+            dev = {q.video for q in self.data.subset(lv.get("duration", "long"), offset, lv.get("seed", 0))}
+            videos = [v for v in videos if v not in dev]
         videos = videos[:limit_videos] if limit_videos else videos
         done = {m: {json.loads(l)["qid"] for l in (self.out / f"{m}.jsonl").open()}
                 if (self.out / f"{m}.jsonl").exists() else set() for m in methods}

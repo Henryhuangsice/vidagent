@@ -129,17 +129,53 @@ v2 的每一项改动只针对上面能归因到 Agent 自身的问题：
 |---|---|---|
 | 不再信任“证据充分”的自评，强制用满 32 帧 | retrieval_miss（提前停止）、自评失准 | `AgentParams.trust_sufficiency=False` |
 | Answerer 只拿逐帧观察，不拿概览阶段的总结，并明确“帧优先于笔记” | evidence_ignored | `answer_notes="observations"` |
-| 解析失败重试时逐次提高 temperature（0 → 0.3 → 0.6），截断过长的列表 | format_failure | harness `Agent.ask`（对视频生成流水线同样生效） |
+| 输出被截断时保留完整前缀；重试时不回显坏输出并要求缩短（见下文“格式失败的真正原因”） | format_failure | harness `Agent.ask` + `repair_truncated_json`（对视频生成流水线同样生效） |
 | 字幕变体（BM25 检索字幕窗口） | needs_audio | `agent-v2+subs`、`uniform-32+subs` |
 
 为避免在看过答案的题上调参，v2 只在**留出集**上评测：同一个嵌套子集中第 21–30 个视频（30 题），这些视频的题目在设计和调参过程中都没有看过。
 
-HELDOUT_ZH
+**留出集结果（Video-MME long，10 个视频，30 题，每种方法 30 题全部计分，0 个格式错误）**
+
+| 方法 | 准确率 | 95% CI | 帧/题 | VLM 调用/题 | Prompt tokens/题 | 延迟/题 |
+|---|---|---|---|---|---|---|
+| blind | 36.7% | 20.0–53.3 | 0 | 1.0 | 272 | 3 s |
+| uniform-32 | 46.7% | 30.0–63.3 | 32 | 1.0 | 7854 | 44 s |
+| agent v1 | 50.0% | 33.3–66.7 | 23 | 3.9 | 13248 | 85 s |
+| agent v2 | 53.3% | 36.7–70.0 | 32 | 2.1* | 9264* | 56 s* |
+| uniform-32 + 字幕 | 53.3% | 36.7–70.0 | 32 | 1.1 | 8913 | 50 s |
+| agent v2 + 字幕 | **56.7%** | 36.7–73.3 | 32 | 4.0 | 18785 | 113 s |
+
+\* v2 的 Planner 调用和概览阶段的 Grounder 调用与 v1 完全相同，命中了内容寻址缓存，所以表中的调用数、token 和延迟偏低。不走缓存时，v2 的成本应接近 agent v2 + 字幕去掉字幕部分（约 4 次调用/题）。
+
+配对比较（同一批题，配对 bootstrap + 精确 McNemar）：
+
+| 比较 | Δ 准确率 | 95% CI | 赢 / 输 | p |
+|---|---|---|---|---|
+| agent v1 − uniform-32 | +3.3 | −10.0 – +16.7 | 3 / 2 | 1.00 |
+| agent v2 − uniform-32 | +6.7 | −10.0 – +26.7 | 5 / 3 | 0.73 |
+| agent v2 − agent v1 | +3.3 | −10.0 – +16.7 | 3 / 2 | 1.00 |
+| agent v2 − blind | +16.7 | −6.7 – +40.0 | 9 / 4 | 0.27 |
+| agent v2+字幕 − uniform-32+字幕 | +3.3 | −13.3 – +20.0 | 4 / 3 | 1.00 |
+
+**怎么读这组数字：**
+
+- **v2 的方向是对的，但没有统计显著性。** 留出集上 v2 比 v1 高 3.3 个点，比同帧数的 uniform-32 高 6.7 个点；但 30 题的置信区间约 ±17 个点，所有配对比较都不显著。诚实的结论是：“v2 不比均匀采样差，可能略好”，而不是“v2 赢了”。
+- **v1 在两个划分上表现不一致。** 开发集上 v1 比 uniform-32 低 11.7 个点，留出集上反而高 3.3 个点。合起来 90 题：v1 41/90，uniform-32 47/90。差异主要来自题目本身的波动，这也说明只看 20 个视频就下结论是危险的。
+- **字幕的收益最稳定。** 两种方法加字幕后都提升约 3–7 个点，符合 Bad Case 分析中 needs_audio 占比最高（11/34）的判断。
+- **成本。** 在同等 32 帧下，Agent 的 token 是 uniform-32 的约 1.7–2.1 倍，延迟约 2 倍。
+
+**评测过程中发现并修正的两个问题（如实记录）：**
+
+1. **留出集划分 bug。** `subset()` 按领域分组排列视频，n=20 的集合虽然包含在 n=30 的集合里，但并不是它的前 20 个元素。第一次运行用 `--offset 20` 直接切片，结果 10 个“留出”视频里有 6 个其实是开发集视频。现在 `--offset N` 改为排除 N 视频子集中的所有视频，并新增测试保证两个划分不重叠。那次错误运行没有浪费：6 个重复视频上的 54 个预测中，53 个与开发集运行完全一致（唯一的不同是一次格式失败），这顺带验证了整条流水线可以复现。表中结果只来自 10 个真正的留出视频。
+2. **格式失败的真正原因。** 开发集阶段推测是“重复循环”，所以 v2 先尝试在重试时提高温度。但这个修法无效：0.3 和 0.6 温度下的输出逐字节相同。复现 747-2 后发现：模型在 rationale 里逐帧列举比分，超出 `max_tokens=1024` 后被截断；而重试时把这段被截断的输出作为 assistant 消息回显给模型，模型就原样照抄，所以温度再高也没用。真正的修复有两点：
+   - 输出被截断时，如果完整前缀已经满足 schema（答案字段在前面），就用 `repair_truncated_json` 恢复后直接采用；
+   - 否则重试时不回显坏输出，而是在原始请求后附上“缩短回复”的要求。
+   修复只在解析失败后才生效，原本能解析的输出完全不变，所以不影响已有结果。修复后留出集 180 次评测里有 4 次截断被成功恢复，错误数为 0。
 
 
 ### 7. 局限
 
-- **样本量小**：60 题的 95% 置信区间约为 ±12 个百分点，按任务类型拆分后每类只有几道题，只能当作方向性参考。
+- **样本量小**：60 题的 95% 置信区间约为 ±12 个百分点，30 题的留出集约为 ±17 个百分点；开发集和留出集上 v1 的结论方向相反，就是样本量不足的直接体现。按任务类型拆分后每类只有几道题，只能当作方向性参考。
 - **模型较小**：只评测了一个本地 8B 模型，结论不一定能推广到更大的模型。
 - **没有证据时间标注**：Video-MME 不提供证据时间戳，检索命中率无法自动计算，只能人工查看。
 - **硬件条件**：所有数据都来自同一台笔记本，延迟数字只在这台机器上有意义。
@@ -147,7 +183,7 @@ HELDOUT_ZH
 ### 8. 后续计划
 
 1. **评测**：
-   - 在留出集和更大子集上复测，扩到 30 个以上视频并加入 medium 时长。
+   - 扩到 100 个以上视频并加入 medium 时长，让置信区间缩到能区分 3–5 个点的差异。
    - 在 LongVideoBench 上复现。它需要接受许可条款，要由你本人在 Hugging Face 上申请。
 2. **计数与时序工具**：
    - 按镜头做密集采样，并为每个镜头生成描述（caption memory），覆盖计数题和“开头/结尾”这类时序限定。
@@ -240,24 +276,60 @@ v2 changes only the agent-attributable causes:
 
 - **Ignore self-reported sufficiency.** The agent always uses the full 32-frame budget.
 - **Observations-only notes.** The Answerer gets per-frame observations, not overview summaries, and is told that frames override notes.
-- **Rising retry temperature.** Retries use 0 → 0.3 → 0.6 (a harness-level fix), and over-long lists are capped.
+- **Truncation handling (harness).** A cut-off reply keeps its complete prefix when that already satisfies the schema; otherwise the retry asks for a shorter reply without echoing the broken one (see "What format failures really were" below).
 - **Subtitles.** A BM25 subtitle variant targets the needs_audio share.
 
 To avoid tuning on seen questions, v2 is evaluated only on the **held-out** videos 21–30 of the nested subset (30 questions).
 
-HELDOUT_EN
+**Held-out results (Video-MME long, 10 videos, 30 questions; every method scored on all 30, zero format errors)**
+
+| Method | Acc | 95% CI | Frames/q | VLM calls/q | Prompt tokens/q | Latency/q |
+|---|---|---|---|---|---|---|
+| blind | 36.7% | 20.0–53.3 | 0 | 1.0 | 272 | 3 s |
+| uniform-32 | 46.7% | 30.0–63.3 | 32 | 1.0 | 7854 | 44 s |
+| agent v1 | 50.0% | 33.3–66.7 | 23 | 3.9 | 13248 | 85 s |
+| agent v2 | 53.3% | 36.7–70.0 | 32 | 2.1* | 9264* | 56 s* |
+| uniform-32 + subs | 53.3% | 36.7–70.0 | 32 | 1.1 | 8913 | 50 s |
+| agent v2 + subs | **56.7%** | 36.7–73.3 | 32 | 4.0 | 18785 | 113 s |
+
+\* v2 shares its planner and overview-grounder calls with v1 byte for byte, so they hit the content-addressed cache. Its cost columns are therefore understated; uncached it costs about 4 calls per question.
+
+Paired comparisons (same questions; paired bootstrap and exact McNemar):
+
+| Comparison | Δ acc | 95% CI | wins / losses | p |
+|---|---|---|---|---|
+| agent v1 − uniform-32 | +3.3 | −10.0 – +16.7 | 3 / 2 | 1.00 |
+| agent v2 − uniform-32 | +6.7 | −10.0 – +26.7 | 5 / 3 | 0.73 |
+| agent v2 − agent v1 | +3.3 | −10.0 – +16.7 | 3 / 2 | 1.00 |
+| agent v2 − blind | +16.7 | −6.7 – +40.0 | 9 / 4 | 0.27 |
+| agent v2+subs − uniform-32+subs | +3.3 | −13.3 – +20.0 | 4 / 3 | 1.00 |
+
+**Reading the numbers:**
+
+- **v2 points the right way but is not significant.** On held-out videos v2 is +3.3 over v1 and +6.7 over the equal-frame uniform-32. With n = 30 the CI is about ±17 points, so the honest claim is "no worse than uniform sampling, possibly better", not "v2 wins".
+- **v1 is unstable across splits.** It was −11.7 vs uniform-32 on dev and +3.3 on held-out. Pooled over 90 questions: v1 41/90, uniform-32 47/90. Question-level variance dominates at this scale.
+- **Subtitles are the most consistent gain.** They add about 3–7 points to both methods, matching needs_audio as the largest bad-case bucket (11/34).
+- **Cost.** At equal frames the agent costs about 1.7–2.1× the tokens and about 2× the latency.
+
+**Two problems found and fixed during evaluation:**
+
+1. **Held-out split bug.** `subset()` lists videos grouped by domain, so the n=20 set is contained in n=30 but is not its first 20 entries. The first held-out run sliced with `--offset 20` and 6 of its 10 videos were dev videos. `--offset N` now excludes the N-video subset's videos, and a test asserts the splits are disjoint. The mistaken run doubled as a reproducibility check: 53 of 54 predictions on the 6 repeated videos matched the dev run exactly (the one difference was a format failure). The table uses only the 10 true held-out videos.
+2. **What format failures really were.** On dev they looked like repetition loops, so v2 first tried a rising retry temperature. That did not work: outputs at 0.3 and 0.6 were byte-identical. Reproducing 747-2 showed the model enumerating every frame's score in its rationale until `max_tokens=1024` cut it off. The retry then echoed that truncated reply back as an assistant turn, and the model copied it verbatim whatever the temperature. The fix has two parts:
+   - if the complete prefix of a cut-off reply already satisfies the schema (the answer fields come first), `repair_truncated_json` recovers it;
+   - otherwise the retry appends a "be shorter" instruction to the original request instead of echoing the broken reply.
+   It only runs after a parse failure, so replies that already parsed are unchanged. After the fix, 4 of 180 held-out calls were salvaged and none failed.
 
 
 ### 7. Limitations
 
-- **Small sample.** n = 60 gives about ±12 points of 95% CI, and per-task-type numbers are indicative only.
+- **Small sample.** n = 60 gives about ±12 points of 95% CI and the n = 30 held-out about ±17; v1 flipping sign between splits is the symptom, and per-task-type numbers are indicative only.
 - **One model.** Only one local 8B model was evaluated.
 - **No retrieval scoring.** Video-MME has no evidence timestamps, so retrieval hit rate needs human inspection.
 - **One machine.** Latencies come from a single laptop.
 
 ### 8. Next steps
 
-1. **Evaluation.** Scale to 30+ videos plus the medium split, and replicate on LongVideoBench (gated sign-up).
+1. **Evaluation.** Scale to 100+ videos plus the medium split, so the CI can resolve 3–5 point differences, and replicate on LongVideoBench (gated sign-up).
 2. **Counting and temporal tools.** Per-shot captions (caption memory) for counting and "opening/latter part" constraints. Time-window constraints from the planner.
 3. **Reading.** Automatic hi-res zoom for charts and OCR, not only when the planner says `needs_text`.
 4. **Listening.** Whisper transcripts as a tool, for videos without subtitles.
@@ -276,4 +348,7 @@ python scripts/mirror_fetch.py google/siglip2-base-patch16-384 ~/Desktop/vidagen
 vidagent lvqa fetch -c configs/lvqa_mlx.yaml
 vidagent lvqa run   -c configs/lvqa_mlx.yaml -m blind uniform-16 uniform-32 agent
 vidagent lvqa report runs/lvqa
+# held-out split (videos of the 30-video subset that are not in the 20-video dev subset)
+vidagent lvqa run   -c configs/lvqa_mlx.yaml --n-videos 30 --offset 20 --out runs/lvqa-heldout \
+  -m blind uniform-32 agent agent-v2 uniform-32+subs agent-v2+subs
 ```
