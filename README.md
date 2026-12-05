@@ -26,9 +26,13 @@
 
 Agent v2 比 uniform-32 高 6.7 个点，但 n=30 时配对检验不显著（p = 0.73）。开发集上 v1 反而低于 uniform-32。完整的置信区间、Bad Case 分析和负结果都在文档里。
 
-- 技术文档：[docs/LONG_VIDEO_QA.md](https://github.com/Henryhuangsice/vidagent/blob/feat/long-video-qa/docs/LONG_VIDEO_QA.md)（中英双语）
-- 逐题结果：[docs/results](https://github.com/Henryhuangsice/vidagent/blob/feat/long-video-qa/docs/results)
-- 代码在 `feat/long-video-qa` 分支，见 [PR #2](https://github.com/Henryhuangsice/vidagent/pull/2)
+- 技术文档：[docs/LONG_VIDEO_QA.md](docs/LONG_VIDEO_QA.md)（中英双语）
+- 逐题结果：[docs/results](docs/results)
+
+```bash
+uv sync --extra longvideo
+vidagent lvqa run -c configs/lvqa_mlx.yaml -m blind uniform-32 agent agent-v2   # 本地 Qwen3-VL-8B，无需 API Key
+```
 
 ## 演示：《橘色涟漪》
 
@@ -176,7 +180,7 @@ shot segmentation, SigLIP frame retrieval, VLM evidence grounding (local Qwen3-V
 with timestamps. On held-out Video-MME long videos (30 questions) it scores 53.3% (v2) and 56.7%
 (v2 + subtitles), against 46.7% for equal-budget uniform sampling and 36.7% blind. The direction is
 consistent, but the differences are not significant at n = 30. See
-[docs/LONG_VIDEO_QA.md](https://github.com/Henryhuangsice/vidagent/blob/feat/long-video-qa/docs/LONG_VIDEO_QA.md#english) and [PR #2](https://github.com/Henryhuangsice/vidagent/pull/2).
+[docs/LONG_VIDEO_QA.md](docs/LONG_VIDEO_QA.md#english).
 
 **Demo**: *Orange Ripples* (above) was made end to end with Zhipu's free models on 2026-12-03:
 4 shots, 20 seconds, zero cost; the critic scored each shot and sent one back for a reshoot.
@@ -185,7 +189,7 @@ timings, known issues and roadmap.
 
 ```bash
 uv sync
-uv run pytest -q                                         # 21 offline tests
+uv run pytest -q                                         # offline tests
 uv run vidagent run "a girl finds her lost cat after the rain" -c configs/mock.yaml   # no models needed
 PYTHONPATH=src uv run python -m vidagent.cli ui          # review UI at http://127.0.0.1:7860
 ```

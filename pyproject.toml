@@ -16,6 +16,17 @@ dependencies = [
 [project.scripts]
 vidagent = "vidagent.cli:main"
 
+[project.optional-dependencies]
+longvideo = [
+    "langgraph>=1.2.25",
+    "mlx-vlm>=0.3",
+    "pandas>=3.1.2",
+    "pillow>=13.0.0",
+    "pyarrow>=26.0.1",
+    "torch>=2.15.0",
+    "transformers>=5.26.0",
+]
+
 [dependency-groups]
 dev = ["pytest>=8"]
 
